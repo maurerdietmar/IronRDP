@@ -75,6 +75,25 @@ pub trait RdpServerInputHandler: Send {
     fn mouse(&mut self, event: MouseEvent);
 }
 
+/// Session Event Handler for an RDP server
+///
+/// Provides callbacks for session lifecycle events such as client
+/// disconnect and suppress-output notifications.
+pub trait RdpServerSessionHandler: Send {
+    /// Called when a new client connects to the server.
+    fn connect(&mut self) {}
+
+    /// Called when the client disconnects from the server.
+    fn disconnect(&mut self) {}
+
+    /// Called when the client sends a Suppress Output PDU.
+    ///
+    /// `allow = false` means the client window is minimized and the server
+    /// should stop sending display updates.  `allow = true` means the window
+    /// is restored and updates should resume.
+    fn suppress_output(&mut self, _allow: bool) {}
+}
+
 impl From<(u8, fast_path::KeyboardFlags)> for KeyboardEvent {
     fn from((key, flags): (u8, fast_path::KeyboardFlags)) -> Self {
         let extended = flags.contains(fast_path::KeyboardFlags::EXTENDED);
