@@ -415,6 +415,10 @@ impl RdpServer {
     where
         S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
     {
+        if let Some(session_handler) = &self.session_handler {
+            session_handler.lock().await.connect();
+        }
+
         let framed = TokioFramed::new(stream);
 
         let size = self.display.lock().await.size().await;
@@ -536,6 +540,9 @@ impl RdpServer {
                     drop(ev_receiver);
                     if let Err(error) = self.run_connection(stream).await {
                         error!(?error, "Connection error");
+                    }
+                    if let Some(session_handler) = &self.session_handler {
+                        session_handler.lock().await.disconnect();
                     }
                     self.static_channels = StaticChannelSet::new();
                 }
