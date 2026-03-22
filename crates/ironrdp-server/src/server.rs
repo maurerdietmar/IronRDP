@@ -1012,6 +1012,13 @@ impl RdpServer {
                 }
 
                 Ok(Action::X224) => {
+                    // Skip SuppressOutput PDUs from the backlog — they are
+                    // stale by the time the connection is fully established
+                    // and would incorrectly suppress the initial display.
+                    if Self::is_suppress_output_frame(io_channel_id, &frame) {
+                        debug!("Skipping stale SuppressOutput PDU from finalization backlog");
+                        continue;
+                    }
                     let _ = self.handle_x224(writer, io_channel_id, user_channel_id, &frame).await;
                 }
 
@@ -1022,6 +1029,26 @@ impl RdpServer {
         }
 
         Ok(())
+    }
+
+    /// Check if an X224 frame contains a SuppressOutput PDU.
+    fn is_suppress_output_frame(io_channel_id: u16, frame: &[u8]) -> bool {
+        let Ok(message) = decode::<X224<mcs::McsMessage<'_>>>(frame) else {
+            return false;
+        };
+        let mcs::McsMessage::SendDataRequest(data) = message.0 else {
+            return false;
+        };
+        if data.channel_id != io_channel_id {
+            return false;
+        }
+        let Ok(control) = decode::<rdp::headers::ShareControlHeader>(data.user_data.as_ref()) else {
+            return false;
+        };
+        matches!(
+            control.share_control_pdu,
+            ShareControlPdu::Data(ref h) if matches!(h.share_data_pdu, rdp::headers::ShareDataPdu::SuppressOutput(_))
+        )
     }
 
     async fn handle_fastpath(&mut self, input: FastPathInput) {
@@ -1079,6 +1106,13 @@ impl RdpServer {
                         } else {
                             trace!(seq = response.sequence_number(), "Unmatched auto-detect response");
                         }
+                    }
+                }
+
+                rdp::headers::ShareDataPdu::SuppressOutput(pdu) => {
+                    let allow = pdu.desktop_rect.is_some();
+                    if let Some(session_handler) = &self.session_handler {
+                        session_handler.lock().await.suppress_output(allow);
                     }
                 }
 
